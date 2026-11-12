@@ -52,7 +52,8 @@ const FILTER_CONFIG: Record<string, FilterConfig[]> = {
   ],
   Census: [
     { key: 'barangay', label: 'Barangay', type: 'select', options: BARANGAY_OPTIONS },
-    { key: 'crop', label: 'Primary Crop', type: 'select', options: CROP_OPTIONS },
+    { key: 'crop', label: 'Crop Category', type: 'select', options: CROP_OPTIONS },
+    { key: 'crop_variety', label: 'Crop Type / Variety', type: 'select', options: [] },
     { key: 'gender', label: 'Sex', type: 'select', options: ['Male', 'Female'] },
     { key: 'status', label: 'Farmer Status', type: 'select', options: ['active', 'inactive'] },
     { key: 'is_main_livelihood', label: 'Main Livelihood', type: 'select', options: ['true', 'false'] },
@@ -110,6 +111,7 @@ const FIELD_CONFIG: Record<string, FieldConfig[]> = {
     { key: 'address_details', label: 'Address Details' },
     { key: 'contact_no', label: 'Contact No.' },
     { key: 'primary_crop', label: 'Primary Crop' },
+    { key: 'crop_types', label: 'Crop Type / Variety' },
     { key: 'farm_area', label: 'Farm Area (ha)' },
     { key: 'ownership', label: 'Ownership' },
     { key: 'soil_type', label: 'Soil Type' },
@@ -132,13 +134,13 @@ const FIELD_CONFIG: Record<string, FieldConfig[]> = {
 const MODULE_FILTER_CONFIG: Record<string, FilterConfig[]> = {
   'Harvest Records': [
     { key: 'crop', label: 'Crop', type: 'select', options: CROP_OPTIONS },
-    { key: 'crop_variety', label: 'Type / Variety', type: 'text' },
+    { key: 'crop_variety', label: 'Type / Variety', type: 'select', options: [] },
     { key: 'barangay', label: 'Farm Location', type: 'select', options: BARANGAY_OPTIONS },
     { key: 'quality', label: 'Quality', type: 'select', options: ['Excellent', 'Good', 'Fair', 'Poor'] },
   ],
   'Planting Records': [
     { key: 'crop_type', label: 'Crop Category', type: 'select', options: CROP_OPTIONS },
-    { key: 'crop_variety', label: 'Type / Variety', type: 'text' },
+    { key: 'crop_variety', label: 'Type / Variety', type: 'select', options: [] },
     { key: 'growth_status', label: 'Planting Status', type: 'select', options: GROWTH_STATUS_OPTIONS },
     { key: 'barangay', label: 'Farm Location', type: 'select', options: BARANGAY_OPTIONS },
   ],
@@ -311,19 +313,29 @@ export default function GenerateReportModal({ isOpen, onClose, onSuccess }: Gene
   const [moduleDateRange, setModuleDateRange] = useState<ModuleDateRange | null>(null);
   const [barangayOptions, setBarangayOptions] = useState<string[]>([]);
   const [cropOptions, setCropOptions] = useState<string[]>([]);
+  const [cropRecords, setCropRecords] = useState<{ category: string; crop_names: string }[]>([]);
   const [draggedField, setDraggedField] = useState<string | null>(null);
 
   const availableModules = form.type ? MODULE_MAP[form.type] ?? [] : [];
   const availableFilters = useMemo(() => {
     const moduleFilters = form.module ? MODULE_FILTER_CONFIG[form.module] ?? [] : [];
+    // Types / varieties follow the selected crop category (e.g. Industrial Crops -> Cacao, Coffee)
+    const selectedCategory = form.filters.crop || form.filters.crop_type || '';
+    const varietyOptions = Array.from(new Set(
+      cropRecords
+        .filter((crop) => !selectedCategory || crop.category === selectedCategory)
+        .flatMap((crop) => crop.crop_names.split(',').map((name) => name.trim()).filter(Boolean))
+    )).sort((a, b) => a.localeCompare(b));
     return moduleFilters.map((filter) => (
       filter.key === 'barangay'
         ? { ...filter, options: barangayOptions }
         : (filter.key === 'crop' || filter.key === 'crop_type')
           ? { ...filter, options: cropOptions }
+        : filter.key === 'crop_variety'
+          ? { ...filter, options: varietyOptions }
         : filter
     ));
-  }, [form.module, barangayOptions, cropOptions]);
+  }, [form.module, form.filters.crop, form.filters.crop_type, barangayOptions, cropOptions, cropRecords]);
   const availableFields = form.module ? MODULE_FIELD_CONFIG[form.module] ?? [] : [];
 
   useEffect(() => {
@@ -373,6 +385,12 @@ export default function GenerateReportModal({ isOpen, onClose, onSuccess }: Gene
           .map((crop: any) => String(crop?.category ?? crop?.name ?? '').trim())
           .filter((name: string) => name.length > 0);
 
+        setCropRecords(
+          cropSource
+            .map((crop: any) => ({ category: String(crop?.category ?? crop?.name ?? '').trim(), crop_names: String(crop?.crop_names ?? '') }))
+            .filter((crop: { category: string }) => crop.category.length > 0)
+        );
+
         if (cropNames.length) {
           const uniqueCrops = Array.from(new Set<string>(cropNames)).sort((a, b) => a.localeCompare(b));
           setCropOptions(uniqueCrops);
@@ -380,6 +398,7 @@ export default function GenerateReportModal({ isOpen, onClose, onSuccess }: Gene
       } catch {
         setBarangayOptions([]);
         setCropOptions([]);
+        setCropRecords([]);
       }
     };
 
@@ -454,7 +473,12 @@ export default function GenerateReportModal({ isOpen, onClose, onSuccess }: Gene
   };
 
   const setFilter = (key: string, value: string) => {
-    setForm((prev) => ({ ...prev, filters: { ...prev.filters, [key]: value } }));
+    setForm((prev) => {
+      const filters = { ...prev.filters, [key]: value };
+      // Changing the crop category resets the type/variety so a stale one isn't kept
+      if (key === 'crop' || key === 'crop_type') delete filters.crop_variety;
+      return { ...prev, filters };
+    });
   };
 
   const handleClose = () => {
