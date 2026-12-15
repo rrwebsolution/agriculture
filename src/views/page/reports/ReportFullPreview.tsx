@@ -10,6 +10,7 @@ import {
   formatCurrency,
   formatDateShort,
   formatDateTime,
+  summaryBoxes,
   type PreviewData,
   type ReportRecord,
 } from './reportFiles';
@@ -31,11 +32,11 @@ const buildPrintHtml = (report: ReportRecord, data: PreviewData) => {
   const headers = data.headers || [];
   const rows = data.rows || [];
 
-  const summaryHtml = data.summary
-    ? `<table class="summary-grid"><tbody><tr>
-        <td><div class="summary-label">Male Count</div><div class="summary-value">${escapeHtml(data.summary.male_count ?? 0)}</div></td>
-        <td><div class="summary-label">Female Count</div><div class="summary-value">${escapeHtml(data.summary.female_count ?? 0)}</div></td>
-      </tr></tbody></table>`
+  const boxes = summaryBoxes(data);
+  const summaryHtml = boxes.length
+    ? `<table class="summary-grid"><tbody><tr>${boxes
+        .map((box) => `<td><div class="summary-label">${escapeHtml(box.label)}</div><div class="summary-value">${escapeHtml(box.value)}</div></td>`)
+        .join('')}</tr></tbody></table>`
     : '';
 
   let totalRow = '';
@@ -331,18 +332,16 @@ export default function ReportFullPreview() {
                 </div>
               </div>
 
-              {previewData?.summary && (
+              {previewData && summaryBoxes(previewData).length > 0 && (
                 <table className="w-full border-collapse">
                   <tbody>
                     <tr>
-                      <td className="border border-slate-300 bg-slate-50 px-3 py-2">
-                        <p className="text-[9px] uppercase text-slate-500">Male Count</p>
-                        <p className="text-[20px] font-bold text-[#2D6A4F] leading-tight">{previewData.summary.male_count ?? 0}</p>
-                      </td>
-                      <td className="border border-slate-300 bg-slate-50 px-3 py-2">
-                        <p className="text-[9px] uppercase text-slate-500">Female Count</p>
-                        <p className="text-[20px] font-bold text-[#2D6A4F] leading-tight">{previewData.summary.female_count ?? 0}</p>
-                      </td>
+                      {summaryBoxes(previewData).map((box) => (
+                        <td key={box.label} className="border border-slate-300 bg-slate-50 px-3 py-2">
+                          <p className="text-[9px] uppercase text-slate-500">{box.label}</p>
+                          <p className="text-[20px] font-bold text-[#2D6A4F] leading-tight">{box.value}</p>
+                        </td>
+                      ))}
                     </tr>
                   </tbody>
                 </table>

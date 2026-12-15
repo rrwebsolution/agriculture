@@ -10,9 +10,21 @@ export type PreviewData = {
   headers: string[];
   rows: string[][];
   total?: number;
-  summary?: { male_count?: number; female_count?: number };
+  summary?: { male_count?: number; female_count?: number } | null;
+  stats?: { label: string; value: number | string }[] | null;
   site_label?: string;
 };
+
+/** Count boxes shown above the table: male/female for registries, plus any module stats. */
+export const summaryBoxes = (data: PreviewData): { label: string; value: number | string }[] => [
+  ...(data.summary
+    ? [
+        { label: 'Male Count', value: data.summary.male_count ?? 0 },
+        { label: 'Female Count', value: data.summary.female_count ?? 0 },
+      ]
+    : []),
+  ...(data.stats ?? []),
+];
 
 export type ReportRecord = {
   id: number;
@@ -240,13 +252,12 @@ export const buildXlsx = (report: ReportRecord, data: PreviewData): Blob => {
   if (report.notes) sheetRows.push([{ value: `Notes: ${report.notes}`, style: S_META }]);
   sheetRows.push([]);
 
-  if (data.summary) {
-    sheetRows.push([
-      { value: 'Male Count', style: S_BOLD },
-      { value: data.summary.male_count ?? 0, style: S_BODY },
-      { value: 'Female Count', style: S_BOLD },
-      { value: data.summary.female_count ?? 0, style: S_BODY },
-    ]);
+  const boxes = summaryBoxes(data);
+  if (boxes.length) {
+    sheetRows.push(boxes.flatMap((box) => [
+      { value: box.label, style: S_BOLD },
+      { value: box.value, style: S_BODY },
+    ]));
     sheetRows.push([]);
   }
 
@@ -443,7 +454,8 @@ const buildPdf = async (report: ReportRecord, data: PreviewData): Promise<Blob> 
   const textH = 11 + titleLines.length * 14 + 3 + (metaLines.length + noteLines.length) * 9.5;
   const headerH = Math.max(logoH, textH) + 8;
   let firstTop = MARGIN + headerH + 6;
-  const summaryH = data.summary ? 34 : 0;
+  const boxes = summaryBoxes(data);
+  const summaryH = boxes.length ? 34 : 0;
   if (summaryH) firstTop += summaryH + 8;
 
   /* ---- table layout ---- */
@@ -547,13 +559,9 @@ const buildPdf = async (report: ReportRecord, data: PreviewData): Promise<Blob> 
       ctx.fillRect(MARGIN, MARGIN + headerH - 2, contentW, 1.5);
       top = MARGIN + headerH + 6;
 
-      if (data.summary) {
-        const boxW = contentW / 2;
-        const boxes: [string, number][] = [
-          ['MALE COUNT', data.summary.male_count ?? 0],
-          ['FEMALE COUNT', data.summary.female_count ?? 0],
-        ];
-        boxes.forEach(([label, value], i) => {
+      if (boxes.length) {
+        const boxW = contentW / boxes.length;
+        boxes.forEach(({ label, value }, i) => {
           const bx = MARGIN + boxW * i;
           ctx.fillStyle = '#f8fafc';
           ctx.fillRect(bx, top, boxW, summaryH);
@@ -562,7 +570,7 @@ const buildPdf = async (report: ReportRecord, data: PreviewData): Promise<Blob> 
           ctx.strokeRect(bx, top, boxW, summaryH);
           ctx.fillStyle = '#6b7280';
           ctx.font = `6.5px ${FONT}`;
-          ctx.fillText(label, bx + 7, top + 6);
+          ctx.fillText(label.toUpperCase(), bx + 7, top + 6);
           ctx.fillStyle = GREEN;
           ctx.font = `bold 13px ${FONT}`;
           ctx.fillText(String(value), bx + 7, top + 15);
