@@ -133,10 +133,7 @@ export default function ReportsContainer() {
 
   // DOWNLOAD
   const handleDownload = async (report: any) => {
-    if (!report.file_path) {
-      toast.error('No file available for this report yet.');
-      return;
-    }
+    // The backend builds the file on download, so file_path may still be empty here.
     try {
       const response = await axios.get(`reports/${report.id}/download`, { responseType: 'blob' });
       const ext = report.format === 'PDF' ? 'pdf' : 'xlsx';
