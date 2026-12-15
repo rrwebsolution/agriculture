@@ -18,6 +18,7 @@ import { getPageAccess } from '../../../lib/permissions';
 import { useLocation } from 'react-router-dom';
 
 import ReportMetricCard from './card/ReportMetricCard';
+import { downloadReportFile } from './reportFiles';
 import ReportTypeBreakdown from './ReportTypeBreakdown';
 import ReportsTable from './table/ReportsTable';
 import GenerateReportModal from './modals/GenerateReportModal';
@@ -133,18 +134,10 @@ export default function ReportsContainer() {
 
   // DOWNLOAD
   const handleDownload = async (report: any) => {
-    // The backend builds the file on download, so file_path may still be empty here.
+    // The file is built in the browser from the preview data (the server-side build timed out).
     try {
-      const response = await axios.get(`reports/${report.id}/download`, { responseType: 'blob' });
-      const ext = report.format === 'PDF' ? 'pdf' : 'xlsx';
-      const url = window.URL.createObjectURL(new Blob([response.data]));
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `${report.title}.${ext}`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
+      const response = await axios.get(`reports/${report.id}/preview`);
+      await downloadReportFile(report, response.data);
     } catch {
       toast.error('Failed to download report.');
     }

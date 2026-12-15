@@ -4,47 +4,111 @@ import { ArrowLeft, Download, Loader2, Printer, Table2 } from 'lucide-react';
 import axios from '../../../plugin/axios';
 import { cn, displayValue } from '../../../lib/utils';
 import { toast } from 'react-toastify';
+import {
+  REPORT_LOGO_SRC,
+  downloadReportFile,
+  formatCurrency,
+  formatDateShort,
+  formatDateTime,
+  type PreviewData,
+  type ReportRecord,
+} from './reportFiles';
 
-const REPORT_LOGO_SRC = '/report-logo.png';
 type FooterAction = 'Generated' | 'Printed' | 'Download';
 
-type PreviewData = {
-  headers: string[];
-  rows: string[][];
-  total?: number;
-  summary?: { male_count?: number; female_count?: number };
-  site_label?: string;
-};
+const escapeHtml = (value: unknown) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
-type ReportRecord = {
-  id: number;
-  title?: string;
-  format?: string;
-  type?: string;
-  module?: string;
-  period_from?: string;
-  period_to?: string;
-  generated_by?: string;
-  generated_at?: string;
-  notes?: string;
-};
+// Printable version of the report, laid out like the server's PDF template.
+const buildPrintHtml = (report: ReportRecord, data: PreviewData) => {
+  const title = report.title || `Report #${report.id}`;
+  const logoUrl = new URL(REPORT_LOGO_SRC, window.location.origin).href;
+  const headers = data.headers || [];
+  const rows = data.rows || [];
 
-const formatCurrency = (n: number) =>
-  new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(n);
-const formatDateShort = (value?: string) => {
-  if (!value) return 'N/A';
-  return new Date(value).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
-};
-const formatDateTime = (value?: string) => {
-  if (!value) return 'N/A';
-  return new Date(value).toLocaleString('en-US', {
-    month: 'short',
-    day: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  });
+  const summaryHtml = data.summary
+    ? `<table class="summary-grid"><tbody><tr>
+        <td><div class="summary-label">Male Count</div><div class="summary-value">${escapeHtml(data.summary.male_count ?? 0)}</div></td>
+        <td><div class="summary-label">Female Count</div><div class="summary-value">${escapeHtml(data.summary.female_count ?? 0)}</div></td>
+      </tr></tbody></table>`
+    : '';
+
+  let totalRow = '';
+  if (report.type === 'Financial' && data.total != null) {
+    totalRow = headers.length >= 3
+      ? `<tr class="totals-row"><td colspan="${headers.length - 2}"></td><td>TOTAL</td><td>${escapeHtml(formatCurrency(data.total))}</td></tr>`
+      : `<tr class="totals-row"><td colspan="${Math.max(headers.length, 1)}">TOTAL: ${escapeHtml(formatCurrency(data.total))}</td></tr>`;
+  }
+
+  const tableHtml = rows.length === 0
+    ? '<div class="no-data">No records found for the selected period.</div>'
+    : `<table class="data">
+        <thead><tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
+        <tbody>
+          ${rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(displayValue(cell))}</td>`).join('')}</tr>`).join('')}
+          ${totalRow}
+        </tbody>
+      </table>
+      <div class="summary">Total records: ${rows.length}</div>`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>${escapeHtml(title)}</title>
+<style>
+  @page { size: A4 landscape; margin: 12mm; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; font-size: 9px; color: #1a1a1a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .header { margin-bottom: 16px; border-bottom: 2px solid #2D6A4F; padding-bottom: 12px; display: grid; grid-template-columns: 96px 1fr 96px; align-items: center; }
+  .header img { height: 76px; width: auto; }
+  .header-text { text-align: center; }
+  .agency { font-size: 11px; font-weight: bold; color: #2D6A4F; text-transform: uppercase; letter-spacing: 1px; }
+  .title { font-size: 15px; font-weight: bold; text-transform: uppercase; margin: 4px 0; }
+  .meta { font-size: 9px; color: #555; }
+  table.data { width: 100%; border-collapse: collapse; margin-top: 14px; border: 1px solid #d1d5db; }
+  table.data thead { display: table-header-group; }
+  table.data tr { page-break-inside: avoid; }
+  table.data th { background: #2D6A4F; color: #fff; padding: 6px 7px; border: 1px solid #d1d5db; text-align: left; font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.5px; }
+  table.data td { padding: 5px 7px; border: 1px solid #d1d5db; vertical-align: top; word-wrap: break-word; }
+  table.data tbody tr:nth-child(even) td { background: #f9fafb; }
+  .totals-row td { font-weight: bold; border-top: 2px solid #2D6A4F; background: #f0fdf4 !important; }
+  .summary-grid { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  .summary-grid td { border: 1px solid #d1d5db; padding: 8px; background: #f8fafc; }
+  .summary-label { font-size: 8px; text-transform: uppercase; color: #6b7280; }
+  .summary-value { font-size: 14px; font-weight: bold; color: #2D6A4F; margin-top: 2px; }
+  .summary { margin-top: 10px; color: #555; }
+  .no-data { text-align: center; padding: 24px; color: #888; font-style: italic; }
+  .footer { margin-top: 20px; color: #888; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <img src="${escapeHtml(logoUrl)}" alt="">
+    <div class="header-text">
+      <div class="agency">LGU Gingoog City &mdash; Office of the City Agriculturist</div>
+      <div class="title">${escapeHtml(title)}</div>
+      <div class="meta">
+        Type: ${escapeHtml(report.type || 'N/A')} &nbsp;|&nbsp;
+        Module: ${escapeHtml(report.module || 'N/A')} &nbsp;|&nbsp;
+        Period: ${escapeHtml(formatDateShort(report.period_from))} &ndash; ${escapeHtml(formatDateShort(report.period_to))} &nbsp;|&nbsp;
+        Generated by: ${escapeHtml(report.generated_by || 'N/A')} &nbsp;|&nbsp;
+        Date: ${escapeHtml(formatDateTime(report.generated_at))}
+      </div>
+      ${report.notes ? `<div class="meta" style="margin-top:4px;font-style:italic;">Notes: ${escapeHtml(report.notes)}</div>` : ''}
+    </div>
+    <div></div>
+  </div>
+  ${summaryHtml}
+  ${tableHtml}
+  <div class="footer">LGU Gingoog City Agriculture Office &nbsp;|&nbsp; Printed: ${escapeHtml(formatDateTime(new Date().toISOString()))}</div>
+</body>
+</html>`;
 };
 
 export default function ReportFullPreview() {
@@ -106,24 +170,12 @@ export default function ReportFullPreview() {
   );
 
   const handleDownload = async () => {
-    if (!report) return;
+    if (!report || !previewData) return;
     setIsDownloading(true);
     setFooterAction('Download');
     try {
-      const response = await axios.get(`reports/${report.id}/download`, {
-        params: { action: 'download' },
-        responseType: 'blob',
-      });
-      const ext = report.format === 'PDF' ? 'pdf' : 'xlsx';
-      const fileName = `${report.title || `report-${report.id}`}.${ext}`;
-      const url = window.URL.createObjectURL(new Blob([response.data]));
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', fileName);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
+      // Built in the browser from the preview data (the server-side file build timed out).
+      await downloadReportFile(report, previewData);
     } catch {
       toast.error('Failed to download report.');
     } finally {
@@ -131,55 +183,51 @@ export default function ReportFullPreview() {
     }
   };
 
-  const handlePrintPdf = async () => {
-    if (!report) return;
+  // Opens the browser's print preview for the report, built from the preview data already
+  // loaded on this page (no server round-trip, so it works even if file generation fails).
+  const handlePrint = () => {
+    if (!report || !previewData) return;
     setIsPrinting(true);
     setFooterAction('Printed');
-    try {
-      const response = await axios.get(`reports/${report.id}/download`, {
-        params: { action: 'printed' },
-        responseType: 'blob',
-      });
-      const blobUrl = window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
-      const printWindow = window.open(blobUrl, '_blank');
-      if (!printWindow) {
-        toast.error('Please allow pop-ups to print the report.');
-        window.URL.revokeObjectURL(blobUrl);
-        return;
-      }
 
-      const cleanup = () => {
-        window.URL.revokeObjectURL(blobUrl);
-      };
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+    document.body.appendChild(iframe);
 
-      printWindow.onload = () => {
-        try {
-          printWindow.focus();
-          printWindow.print();
-        } catch {
-          // no-op
-        } finally {
-          // give browser some time to consume URL before revoke
-          setTimeout(cleanup, 3000);
-        }
-      };
-    } catch {
-      toast.error('Failed to print report.');
-    } finally {
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    if (!doc || !win) {
+      iframe.remove();
       setIsPrinting(false);
-    }
-  };
-
-  const handlePrint = async () => {
-    setFooterAction('Printed');
-    const format = String(report?.format || '').toUpperCase();
-    if (format === 'PDF') {
-      await handlePrintPdf();
+      toast.error('Unable to open print preview.');
       return;
     }
 
-    // For Excel/other formats, print the current on-screen preview.
-    window.print();
+    doc.open();
+    doc.write(buildPrintHtml(report, previewData));
+    doc.close();
+
+    let printed = false;
+    const openPreview = () => {
+      if (printed) return;
+      printed = true;
+      setIsPrinting(false);
+      win.focus();
+      win.print();
+      // Remove the frame after the print dialog closes.
+      setTimeout(() => iframe.remove(), 1000);
+    };
+
+    // Wait for the logo so it shows in the preview; fall back after 3s.
+    const logo = doc.querySelector('img');
+    if (logo && !logo.complete) {
+      logo.addEventListener('load', openPreview);
+      logo.addEventListener('error', openPreview);
+      setTimeout(openPreview, 3000);
+    } else {
+      setTimeout(openPreview, 100);
+    }
   };
 
   return (
@@ -217,7 +265,7 @@ export default function ReportFullPreview() {
                   )}
                 >
                   <Printer size={14} />
-                  {isPrinting ? 'Preparing...' : 'Print'}
+                  {isPrinting ? 'Preparing...' : 'Print Preview'}
                 </button>
               )}
               <button
