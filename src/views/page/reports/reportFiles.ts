@@ -289,7 +289,9 @@ export const buildXlsx = (report: ReportRecord, data: PreviewData): Blob => {
   // Column widths from the table content (title rows excluded).
   const columnCount = Math.max(headers.length, 4);
   const widths = Array.from({ length: columnCount }, (_, ci) => {
-    const lengths = [headers[ci] ?? '', ...rows.map((r) => displayValue(r[ci] ?? ''))].map((v) => String(v).length);
+    const lengths = [headers[ci] ?? '', ...rows.map((r) => displayValue(r[ci] ?? ''))].flatMap((v) =>
+      String(v).split('\n').map((line) => line.length)
+    );
     return Math.min(Math.max(...lengths, 8) + 2, 50);
   });
 
@@ -419,7 +421,7 @@ const fitColumns = (natural: number[], available: number) => {
 };
 
 type PageItem =
-  | { kind: 'row'; index: number; height: number }
+  | { kind: 'row'; index: number; from: number; to: number; height: number }
   | { kind: 'total'; height: number }
   | { kind: 'count'; height: number }
   | { kind: 'empty'; height: number };
@@ -464,7 +466,11 @@ const buildPdf = async (report: ReportRecord, data: PreviewData): Promise<Blob> 
   ctx.font = CELL_FONT;
   const natural = headers.map((_, ci) => {
     let w = headNatural[ci];
-    for (const row of rows) w = Math.max(w, Math.min(ctx.measureText(row[ci] ?? '').width, 220) + PAD_X * 2);
+    for (const row of rows) {
+      for (const line of String(row[ci] ?? '').split('\n')) {
+        w = Math.max(w, Math.min(ctx.measureText(line).width, 220) + PAD_X * 2);
+      }
+    }
     return Math.max(w, 30);
   });
   const colW = headers.length ? fitColumns(natural, contentW) : [];
@@ -476,29 +482,51 @@ const buildPdf = async (report: ReportRecord, data: PreviewData): Promise<Blob> 
 
   ctx.font = CELL_FONT;
   const rowLines = rows.map((row) => headers.map((_, ci) => wrapText(ctx, row[ci] ?? '', colW[ci] - PAD_X * 2)));
-  const rowH = rowLines.map((cells) => Math.max(1, ...cells.map((l) => l.length)) * LINE_H + PAD_Y * 2);
+  // Number of text lines in each row (its tallest cell).
+  const rowH = rowLines.map((cells) => Math.max(1, ...cells.map((l) => l.length)));
 
   /* ---- paginate ---- */
-  const items: PageItem[] = [];
-  if (rows.length === 0) {
-    items.push({ kind: 'empty', height: 40 });
-  } else {
-    rows.forEach((_, index) => items.push({ kind: 'row', index, height: rowH[index] }));
-    if (hasTotalRow(report, data)) items.push({ kind: 'total', height: LINE_H + PAD_Y * 2 + 2 });
-    items.push({ kind: 'count', height: 16 });
-  }
-
+  const pageTop = MARGIN + (rows.length ? headRowH : 0);
   const pages: PageItem[][] = [[]];
   let y = firstTop + (rows.length ? headRowH : 0);
-  for (const item of items) {
-    const current = pages[pages.length - 1];
-    if (y + item.height > bottomLimit && current.length > 0) {
-      pages.push([item]);
-      y = MARGIN + (rows.length ? headRowH : 0) + item.height;
-    } else {
-      current.push(item);
-      y += item.height;
-    }
+  const newPage = () => {
+    pages.push([]);
+    y = pageTop;
+  };
+  const place = (item: PageItem) => {
+    if (y + item.height > bottomLimit && pages[pages.length - 1].length > 0) newPage();
+    pages[pages.length - 1].push(item);
+    y += item.height;
+  };
+
+  if (rows.length === 0) {
+    place({ kind: 'empty', height: 40 });
+  } else {
+    const linesPerFreshPage = Math.floor((bottomLimit - pageTop - PAD_Y * 2) / LINE_H);
+    rows.forEach((_, index) => {
+      const totalLines = rowH[index];
+      let from = 0;
+      while (from < totalLines) {
+        const remaining = totalLines - from;
+        const fit = Math.floor((bottomLimit - y - PAD_Y * 2) / LINE_H);
+        if (remaining <= fit) {
+          place({ kind: 'row', index, from, to: totalLines, height: remaining * LINE_H + PAD_Y * 2 });
+          break;
+        }
+        const pageHasContent = pages[pages.length - 1].length > 0;
+        if ((remaining <= linesPerFreshPage && pageHasContent) || fit < 2) {
+          // Keep the row whole on the next page if it fits there.
+          newPage();
+          continue;
+        }
+        // Row is taller than a page (e.g. a long member list): split it across pages.
+        place({ kind: 'row', index, from, to: from + fit, height: fit * LINE_H + PAD_Y * 2 });
+        from += fit;
+        newPage();
+      }
+    });
+    if (hasTotalRow(report, data)) place({ kind: 'total', height: LINE_H + PAD_Y * 2 + 2 });
+    place({ kind: 'count', height: 16 });
   }
 
   /* ---- draw ---- */
@@ -590,7 +618,9 @@ const buildPdf = async (report: ReportRecord, data: PreviewData): Promise<Blob> 
         ctx.fillStyle = '#1a1a1a';
         ctx.font = CELL_FONT;
         rowLines[item.index].forEach((lines, ci) => {
-          lines.forEach((line, li) => ctx.fillText(line, colX[ci] + PAD_X, top + PAD_Y + 0.5 + li * LINE_H));
+          lines
+            .slice(item.from, item.to)
+            .forEach((line, li) => ctx.fillText(line, colX[ci] + PAD_X, top + PAD_Y + 0.5 + li * LINE_H));
         });
         ctx.strokeStyle = BORDER;
         ctx.lineWidth = 0.5;

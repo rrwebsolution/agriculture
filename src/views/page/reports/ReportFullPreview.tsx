@@ -76,7 +76,7 @@ const buildPrintHtml = (report: ReportRecord, data: PreviewData) => {
   table.data thead { display: table-header-group; }
   table.data tr { page-break-inside: avoid; }
   table.data th { background: #2D6A4F; color: #fff; padding: 6px 7px; border: 1px solid #d1d5db; text-align: left; font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.5px; }
-  table.data td { padding: 5px 7px; border: 1px solid #d1d5db; vertical-align: top; word-wrap: break-word; }
+  table.data td { padding: 5px 7px; border: 1px solid #d1d5db; vertical-align: top; word-wrap: break-word; white-space: pre-line; }
   table.data tbody tr:nth-child(even) td { background: #f9fafb; }
   .totals-row td { font-weight: bold; border-top: 2px solid #2D6A4F; background: #f0fdf4 !important; }
   .summary-grid { width: 100%; border-collapse: collapse; margin-top: 10px; }
@@ -367,7 +367,7 @@ export default function ReportFullPreview() {
                       {previewData.rows.map((row, ri) => (
                         <tr key={ri} className="odd:bg-white even:bg-slate-50">
                           {row.map((cell, ci) => (
-                            <td key={ci} className="border border-slate-300 px-2 py-2 text-[10px] text-slate-800">
+                            <td key={ci} className="border border-slate-300 px-2 py-2 text-[10px] text-slate-800 whitespace-pre-line">
                               {displayValue(cell)}
                             </td>
                           ))}
